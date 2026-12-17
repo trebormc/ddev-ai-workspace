@@ -46,6 +46,7 @@ health_checks() {
   assert_output --partial "ddev-agents-sync"
   assert_output --partial "ddev-opencode"
   assert_output --partial "ddev-claude-code"
+  assert_output --partial "ddev-codex"
   assert_output --partial "ddev-ralph"
 }
 
@@ -79,4 +80,44 @@ teardown() {
   run ddev restart -y
   assert_success
   health_checks
+}
+
+@test "AI_WORKSPACE_TOOLS installs only the listed tools and is saved" {
+  set -eu -o pipefail
+  run env AI_WORKSPACE_TOOLS=opencode ddev add-on get "${DIR}"
+  assert_success
+  assert_file_contains .ddev/.env.ddev-ai-workspace 'AI_WORKSPACE_TOOLS="opencode"'
+  run ddev add-on list --installed
+  assert_success
+  assert_output --partial "ddev-opencode"
+  assert_output --partial "ddev-ralph"
+  refute_output --partial "ddev-claude-code"
+  refute_output --partial "ddev-codex"
+
+  # The saved file wins over the shell on the next update.
+  run env AI_WORKSPACE_TOOLS=codex ddev add-on get "${DIR}"
+  assert_success
+  run ddev add-on list --installed
+  refute_output --partial "ddev-codex"
+}
+
+@test "AI_WORKSPACE_TOOLS set with ddev dotenv: codex only, no Ralph" {
+  set -eu -o pipefail
+  run ddev dotenv set .ddev/.env.ddev-ai-workspace --ai-workspace-tools=codex
+  assert_success
+  run ddev add-on get "${DIR}"
+  assert_success
+  run ddev add-on list --installed
+  assert_success
+  assert_output --partial "ddev-codex"
+  refute_output --partial "ddev-claude-code"
+  refute_output --partial "ddev-opencode"
+  refute_output --partial "ddev-ralph"
+}
+
+@test "AI_WORKSPACE_TOOLS with an unknown tool fails" {
+  set -eu -o pipefail
+  run env AI_WORKSPACE_TOOLS=opencode,cursor ddev add-on get "${DIR}"
+  assert_failure
+  assert_output --partial "unknown tool 'cursor'"
 }

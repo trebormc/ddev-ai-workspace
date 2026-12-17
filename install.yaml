@@ -2,19 +2,18 @@ name: ddev-ai-workspace
 
 ddev_version_constraint: '>= v1.24.10'
 
+# Shared pieces only. The AI tools (Claude Code, OpenCode, Codex) and Ralph are
+# installed by the post-install step below, according to AI_WORKSPACE_TOOLS.
 dependencies:
   - trebormc/ddev-ai-ssh
   - trebormc/ddev-playwright-mcp
   - trebormc/ddev-beads
   - trebormc/ddev-agents-sync
-  - trebormc/ddev-opencode
-  - trebormc/ddev-claude-code
-  - trebormc/ddev-ralph
 
 pre_install_actions:
   - |
     #ddev-description:Installing DDEV AI Workspace
-    echo "Installing ddev-ai-workspace — all AI development tools for DDEV."
+    echo "Installing ddev-ai-workspace — AI development tools for DDEV."
 
 project_files: []
 
@@ -22,24 +21,76 @@ global_files: []
 
 post_install_actions:
   - |
-    #ddev-description:Updating child add-ons
+    #ddev-description:Installing the selected AI tools
+    # AI_WORKSPACE_TOOLS: comma-separated list of the AI tools to install
+    # (claude-code, opencode, codex; "claude" and "all" are accepted). Unset or
+    # empty: all three. Set it for one install with
+    #   AI_WORKSPACE_TOOLS=opencode ddev add-on get trebormc/ddev-ai-workspace
+    # or for good with
+    #   ddev dotenv set .ddev/.env.ddev-ai-workspace --ai-workspace-tools=opencode
+    # DDEV loads .ddev/.env.ddev-ai-workspace into this step and it wins over
+    # the shell. A value given in the shell is saved there, so later updates
+    # keep the same tools. Ralph is installed with Claude Code or OpenCode, the
+    # backends it drives. A tool left out is never removed: see the note below.
+    env_file=.env.ddev-ai-workspace
+    requested="${AI_WORKSPACE_TOOLS:-all}"
+    tools=()
+    for t in $(printf '%s' "$requested" | tr ',' ' ' | tr '[:upper:]' '[:lower:]'); do
+      case "$t" in
+        all) tools+=(claude-code opencode codex) ;;
+        claude|claude-code|cc) tools+=(claude-code) ;;
+        opencode|oc) tools+=(opencode) ;;
+        codex|cx) tools+=(codex) ;;
+        *) echo "ERROR: unknown tool '$t' in AI_WORKSPACE_TOOLS. Valid: claude-code, opencode, codex, all." >&2; exit 1 ;;
+      esac
+    done
+    if [ "${#tools[@]}" -eq 0 ]; then
+      echo "ERROR: AI_WORKSPACE_TOOLS='$requested' names no tool." >&2
+      exit 1
+    fi
+    # Deduplicate, keeping the order.
+    selected=$(printf '%s\n' "${tools[@]}" | awk '!seen[$0]++' | paste -sd, -)
+
+    if [ -n "${AI_WORKSPACE_TOOLS:-}" ] && [ ! -f "$env_file" ]; then
+      printf '# AI tools installed by ddev-ai-workspace: claude-code, opencode, codex.\n# Change it and run `ddev add-on get trebormc/ddev-ai-workspace` again.\nAI_WORKSPACE_TOOLS="%s"\n' "$selected" > "$env_file"
+      echo "Saved AI_WORKSPACE_TOOLS=$selected in .ddev/$env_file"
+    fi
+    echo "AI tools: $selected"
+
+    addons=()
+    case ",$selected," in *,claude-code,*) addons+=(ddev-claude-code) ;; esac
+    case ",$selected," in *,opencode,*) addons+=(ddev-opencode) ;; esac
+    case ",$selected," in *,codex,*) addons+=(ddev-codex) ;; esac
+    case ",$selected," in *,claude-code,*|*,opencode,*) addons+=(ddev-ralph) ;; esac
+
     # DDEV's own `dependencies:` handling only installs MISSING add-ons; this
     # step refreshes every child to its latest GitHub release so that one
     # `ddev add-on get trebormc/ddev-ai-workspace` updates the whole set.
-    # Set DDEV_AI_WORKSPACE_SKIP_DEPS=1 to skip it, e.g. when the children were
-    # just installed from local checkouts (no GitHub traffic, exact versions).
+    # DDEV_AI_WORKSPACE_SOURCE=<dir> installs the children from local
+    # checkouts in <dir> instead (no GitHub traffic, exact versions).
+    # DDEV_AI_WORKSPACE_SKIP_DEPS=1 skips the step, e.g. when the children were
+    # just installed one by one.
     if [ "${DDEV_AI_WORKSPACE_SKIP_DEPS:-}" = "1" ]; then
-      echo "Skipping child add-on refresh (DDEV_AI_WORKSPACE_SKIP_DEPS=1)."
+      echo "Skipping child add-on install/refresh (DDEV_AI_WORKSPACE_SKIP_DEPS=1)."
     else
-      echo "Updating all child add-ons to latest version..."
-      ddev add-on get trebormc/ddev-ai-ssh
-      ddev add-on get trebormc/ddev-playwright-mcp
-      ddev add-on get trebormc/ddev-beads
-      ddev add-on get trebormc/ddev-agents-sync
-      ddev add-on get trebormc/ddev-opencode
-      ddev add-on get trebormc/ddev-claude-code
-      ddev add-on get trebormc/ddev-ralph
+      echo "Installing/updating child add-ons..."
+      for a in ddev-ai-ssh ddev-playwright-mcp ddev-beads ddev-agents-sync "${addons[@]}"; do
+        if [ -n "${DDEV_AI_WORKSPACE_SOURCE:-}" ]; then
+          ddev add-on get --skip-deps "$DDEV_AI_WORKSPACE_SOURCE/$a" || exit 1
+        else
+          ddev add-on get "trebormc/$a" || exit 1
+        fi
+      done
     fi
+
+    # Tools installed earlier and not selected now are left in place.
+    for a in ddev-claude-code ddev-opencode ddev-codex ddev-ralph; do
+      case " ${addons[*]} " in *" $a "*) continue ;; esac
+      if [ -d "addon-metadata/$a" ]; then
+        echo "Note: $a is installed but not selected. Remove it with: ddev add-on remove $a"
+      fi
+    done
+    true
   - |
     #ddev-description:Pulling latest Docker images
     docker pull ${PLAYWRIGHT_MCP_IMAGE:-mcr.microsoft.com/playwright/mcp:latest}
@@ -48,22 +99,24 @@ post_install_actions:
     echo ""
     echo "=== DDEV AI Workspace installed/updated ==="
     echo ""
-    echo "All add-ons updated:"
-    echo "  - ddev-ai-ssh (SSH access to web)"
-    echo "  - ddev-playwright-mcp (headless browser)"
-    echo "  - ddev-beads (task tracking)"
-    echo "  - ddev-agents-sync (agent configs)"
-    echo "  - ddev-opencode (OpenCode CLI)"
-    echo "  - ddev-claude-code (Claude Code CLI)"
-    echo "  - ddev-ralph (autonomous orchestrator)"
+    echo "Installed add-ons:"
+    for a in ddev-ai-ssh ddev-playwright-mcp ddev-beads ddev-agents-sync ddev-claude-code ddev-opencode ddev-codex ddev-ralph; do
+      if [ -d "addon-metadata/$a" ]; then echo "  - $a"; fi
+    done
     echo ""
     echo "Next steps:"
     echo "  1. Run: ddev restart"
-    echo "  2. Run: ddev opencode   or   ddev claude-code"
-    echo "     (each tool guides you through authentication on first launch)"
+    echo "  2. Open a tool; each one guides you through authentication on first launch:"
+    if [ -d addon-metadata/ddev-claude-code ]; then echo "       ddev claude-code"; fi
+    if [ -d addon-metadata/ddev-opencode ]; then echo "       ddev opencode"; fi
+    if [ -d addon-metadata/ddev-codex ]; then echo "       ddev codex   (sign in first: ddev codex login --device-auth)"; fi
     echo "  3. Optional: parallel candidates in isolated worktrees with ai-arena,"
     echo "     a host package run from a coordinator project above this one:"
     echo "     https://github.com/trebormc/ddev-ai-arena"
+    echo ""
+    echo "Pick the AI tools (claude-code, opencode, codex) with:"
+    echo "  ddev dotenv set .ddev/.env.ddev-ai-workspace --ai-workspace-tools=opencode,codex"
+    echo "  ddev add-on get trebormc/ddev-ai-workspace"
     echo ""
     echo "Optional: Desktop notifications (install once on host):"
     echo "  curl -fsSL https://raw.githubusercontent.com/trebormc/ai-notify-bridge/main/install.sh | bash"
