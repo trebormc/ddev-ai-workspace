@@ -122,6 +122,7 @@ This workspace is 10 independent git repositories. Install them all with this me
 | Repository | Description | Auto-installs |
 |------------|-------------|---------------|
 | [ddev-claude-code](https://github.com/trebormc/ddev-claude-code) | [Claude Code](https://docs.anthropic.com/en/docs/claude-code) in a dedicated container. Interactive TUI, OAuth or API key, shared credentials across projects. | ai-ssh, playwright-mcp, beads, agents-sync |
+| [ddev-codex](https://github.com/trebormc/ddev-codex) | [Codex CLI](https://github.com/openai/codex) in a dedicated container. Optional: install it on its own. Interactive TUI, `codex exec`, ChatGPT login or API key, shared credentials across projects. | ai-ssh, playwright-mcp, beads, agents-sync |
 | [ddev-opencode](https://github.com/trebormc/ddev-opencode) | [OpenCode](https://opencode.ai) in a dedicated container. Interactive TUI, any provider, shared credentials across projects. | ai-ssh, playwright-mcp, beads, agents-sync |
 | [ddev-ralph](https://github.com/trebormc/ddev-ralph) | Autonomous task orchestrator. Plans Beads tasks from `requirements.md` and delegates each one to an AI container over SSH. | playwright-mcp, beads |
 | [ddev-ai-arena](https://github.com/trebormc/ddev-ai-arena) | Host package (a skill for your host AI harness plus scripts) that runs N AI candidates in isolated worktree environments, gates them mechanically and judges them blind. Runs from a coordinator project that has this workspace installed. | not a DDEV add-on |
