@@ -63,7 +63,8 @@ post_install_actions:
     case ",$selected," in *,codex,*) addons+=(ddev-codex) ;; esac
     case ",$selected," in *,claude-code,*|*,opencode,*) addons+=(ddev-ralph) ;; esac
 
-    # DDEV's own `dependencies:` handling only installs MISSING add-ons; this
+    # DDEV's own `dependencies:` handling only installs MISSING add-ons, matched
+    # by repository name (one installed from a directory counts as missing); this
     # step refreshes every child to its latest GitHub release so that one
     # `ddev add-on get trebormc/ddev-ai-workspace` updates the whole set.
     # DDEV_AI_WORKSPACE_SOURCE=<dir> installs the children from local
